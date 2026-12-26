@@ -7,6 +7,9 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -17,8 +20,34 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 safe)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TOKEN_B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '[:space:]')
+          echo "::add-mask::${TOKEN_B64}"
+          AUTH_HEADER="AUTHORIZATION: basic ${TOKEN_B64}"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          echo "Git version: $(git --version)"
+          echo "GITHUB_REF=${GITHUB_REF}"
+          echo "GITHUB_SHA=${GITHUB_SHA}"
+
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            ls-remote "${REPO_URL}" HEAD refs/heads/main refs/heads/master || true
+
+          mkdir -p "${GITHUB_WORKSPACE:?}"
+          find "${GITHUB_WORKSPACE}" -mindepth 1 -delete
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            clone --no-checkout --depth=1 "${REPO_URL}" "${GITHUB_WORKSPACE}"
+
+          cd "${GITHUB_WORKSPACE}"
+          echo "Local repo object-format: $(git rev-parse --show-object-format 2>/dev/null || echo unknown)"
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin "${GITHUB_REF}"
+          git checkout --force --detach FETCH_HEAD
+          git log -1 --oneline
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
