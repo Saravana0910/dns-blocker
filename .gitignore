@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.jks
+*.keystore
+signing.properties
+gradle/wrapper/gradle-wrapper.jar
+gradlew
+gradlew.bat
+benchmark_results/
