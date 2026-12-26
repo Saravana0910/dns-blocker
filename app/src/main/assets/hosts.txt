@@ -1,0 +1,210 @@
+# NullDNS Guard - Sample bundled ad, tracker, and malware blocklist
+# Supports hosts-file format (0.0.0.0 domain / 127.0.0.1 domain) and plain domains.
+# Replace or expand using scripts/generate_benchmark_hosts.py or vetted public lists.
+
+0.0.0.0 ads-test.invalid
+127.0.0.1 tracker-test.invalid
+malware-test.invalid
+0.0.0.0 doubleclick.net
+127.0.0.1 googlesyndication.com
+googleadservices.com
+0.0.0.0 adservice.google.com
+127.0.0.1 admob.com
+app-measurement.com
+0.0.0.0 adnxs.com
+127.0.0.1 adsrvr.org
+adform.net
+0.0.0.0 adcolony.com
+127.0.0.1 adroll.com
+advertising.com
+0.0.0.0 applovin.com
+127.0.0.1 applvn.com
+criteo.com
+0.0.0.0 criteo.net
+127.0.0.1 casalemedia.com
+chartboost.com
+0.0.0.0 flurry.com
+127.0.0.1 inmobi.com
+ironsrc.com
+0.0.0.0 liftoff.io
+127.0.0.1 media.net
+mgid.com
+0.0.0.0 mopub.com
+127.0.0.1 openx.net
+outbrain.com
+0.0.0.0 popads.net
+127.0.0.1 popcash.net
+propellerads.com
+0.0.0.0 pubmatic.com
+127.0.0.1 quantserve.com
+revcontent.com
+0.0.0.0 rubiconproject.com
+127.0.0.1 smartadserver.com
+smaato.net
+0.0.0.0 spotxchange.com
+127.0.0.1 taboola.com
+tapjoy.com
+0.0.0.0 teads.tv
+127.0.0.1 unityads.unity3d.com
+vungle.com
+0.0.0.0 yieldmo.com
+127.0.0.1 zemanta.com
+scorecardresearch.com
+0.0.0.0 adjust.com
+127.0.0.1 appsflyer.com
+branch.io
+0.0.0.0 kochava.com
+127.0.0.1 singular.net
+tenjin.io
+0.0.0.0 mixpanel.com
+127.0.0.1 amplitude.com
+segment.io
+0.0.0.0 heapanalytics.com
+127.0.0.1 hotjar.com
+mouseflow.com
+0.0.0.0 fullstory.com
+127.0.0.1 clarity.ms
+crazyegg.com
+0.0.0.0 newrelic.com
+127.0.0.1 nr-data.net
+bugsnag.com
+0.0.0.0 demdex.net
+127.0.0.1 omtrdc.net
+2o7.net
+0.0.0.0 bluekai.com
+127.0.0.1 exelator.com
+krxd.net
+0.0.0.0 lotame.com
+127.0.0.1 crwdcntrl.net
+rlcdn.com
+0.0.0.0 liveramp.com
+127.0.0.1 tapad.com
+mathtag.com
+0.0.0.0 turn.com
+127.0.0.1 tribalfusion.com
+serving-sys.com
+0.0.0.0 eyewonder.com
+127.0.0.1 moatads.com
+doubleverify.com
+0.0.0.0 adsafeprotected.com
+127.0.0.1 iasds01.com
+ads.yahoo.com
+0.0.0.0 analytics.yahoo.com
+127.0.0.1 ads.twitter.com
+ads-api.twitter.com
+0.0.0.0 static.ads-twitter.com
+127.0.0.1 ads.reddit.com
+events.reddit.com
+0.0.0.0 ads.pinterest.com
+127.0.0.1 log.pinterest.com
+ct.pinterest.com
+0.0.0.0 ads.linkedin.com
+127.0.0.1 px.ads.linkedin.com
+snap.licdn.com
+0.0.0.0 analytics.tiktok.com
+127.0.0.1 ads.tiktok.com
+business-api.tiktok.com
+0.0.0.0 tr.snapchat.com
+127.0.0.1 sc-analytics.appspot.com
+an.facebook.com
+0.0.0.0 pixel.facebook.com
+127.0.0.1 bat.bing.com
+ad.atdmt.com
+0.0.0.0 data.mistat.xiaomi.com
+127.0.0.1 ad.xiaomi.com
+tracking.miui.com
+0.0.0.0 metrics.data.hicloud.com
+127.0.0.1 logservice.hicloud.com
+samsungads.com
+0.0.0.0 smetrics.samsung.com
+127.0.0.1 tracking.epicgames.com
+telemetry.mozilla.org
+0.0.0.0 vortex.data.microsoft.com
+127.0.0.1 settings-win.data.microsoft.com
+advertising.apple.com
+0.0.0.0 iadsdk.apple.com
+127.0.0.1 metrics.icloud.com
+coinhive.com
+0.0.0.0 coin-hive.com
+127.0.0.1 cryptoloot.pro
+jsecoin.com
+0.0.0.0 minero.cc
+127.0.0.1 authedmine.com
+adcash.com
+0.0.0.0 exoclick.com
+127.0.0.1 juicyads.com
+trafficjunky.net
+0.0.0.0 adsterra.com
+127.0.0.1 clickadu.com
+hilltopads.net
+0.0.0.0 pushwoosh.com
+127.0.0.1 onesignal.com
+braze.com
+0.0.0.0 clevertap.com
+127.0.0.1 webengage.com
+moengage.com
+0.0.0.0 leanplum.com
+127.0.0.1 urbanairship.com
+localytics.com
+0.0.0.0 swrve.com
+127.0.0.1 adadapted.com
+yieldlove.com
+0.0.0.0 indexww.com
+127.0.0.1 bidswitch.net
+sharethrough.com
+0.0.0.0 triplelift.com
+127.0.0.1 gumgum.com
+kargo.com
+0.0.0.0 nativo.com
+127.0.0.1 spot.im
+connatix.com
+0.0.0.0 jwpltx.com
+127.0.0.1 chartbeat.net
+parsely.com
+0.0.0.0 comscore.com
+127.0.0.1 imrworldwide.com
+nielsen.com
+0.0.0.0 zqtk.net
+127.0.0.1 agkn.com
+rfihub.com
+0.0.0.0 mookie1.com
+127.0.0.1 everesttech.net
+dotomi.com
+0.0.0.0 contextweb.com
+127.0.0.1 lijit.com
+sovrn.com
+0.0.0.0 rhythmone.com
+127.0.0.1 tremorhub.com
+innovid.com
+0.0.0.0 flashtalking.com
+127.0.0.1 sizmek.com
+mediaplex.com
+0.0.0.0 pointroll.com
+127.0.0.1 adtechus.com
+atwola.com
+0.0.0.0 yieldmanager.com
+127.0.0.1 rightmedia.com
+chitika.net
+0.0.0.0 infolinks.com
+127.0.0.1 viglink.com
+skimresources.com
+0.0.0.0 redirectingat.com
+127.0.0.1 ojrq.net
+anrdoezrs.net
+0.0.0.0 jdoqocy.com
+127.0.0.1 dpbolvw.net
+tkqlhce.com
+0.0.0.0 kqzyfj.com
+127.0.0.1 shareasale.com
+impactradius.com
+0.0.0.0 awin1.com
+127.0.0.1 rakutenmarketing.com
+linksynergy.com
+0.0.0.0 google-analytics.com
+127.0.0.1 ssl.google-analytics.com
+www.google-analytics.com
+0.0.0.0 analytics.google.com
+127.0.0.1 region1.google-analytics.com
+crashlyticsreports-pa.googleapis.com
+0.0.0.0 firebase-settings.crashlytics.com
+127.0.0.1 firebaselogging-pa.googleapis.com

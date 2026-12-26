@@ -1,0 +1,7 @@
+# NullDNS Guard - Bundled allowlist (overrides bundled blocklist)
+# Keep entries minimal to avoid breaking captive portals and essential OS connectivity checks.
+connectivitycheck.gstatic.com
+clients3.google.com
+captive.apple.com
+msftconnecttest.com
+detectportal.firefox.com

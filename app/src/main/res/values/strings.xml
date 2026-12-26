@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NullDNS Guard</string>
+    <string name="notification_channel_name">DNS Protection Status</string>
+    <string name="notification_channel_desc">Shows whether local DNS filtering is active and lets you stop protection.</string>
+    <string name="notification_title_active">DNS filtering active</string>
+    <string name="notification_title_connecting">Starting DNS filter…</string>
+    <string name="notification_action_stop">Stop</string>
+    <string name="vpn_session_name">NullDNS Guard Local DNS Filter</string>
+</resources>
