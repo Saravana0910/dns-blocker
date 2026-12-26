@@ -12,12 +12,15 @@ Lightweight, non-root Android DNS filtering app built with **Kotlin**, **Android
   - Preallocated `ByteArray` + `ByteBuffer` TUN loop
   - Flat sorted reversed-label byte arena (`ReversedDomainSet`): ~220 KB for 10,000 domains, ~2.2 MB for 100,000 domains
   - Blocked domains and cached repeat allowed queries reply synchronously inside the TUN reader thread (sub-millisecond local latency)
-  - Uncached allowed queries use 4 pooled protected non-blocking `DatagramChannel`s multiplexed by a single `Selector` thread with `SecureRandom` TXID remapping and strict source IP/port/TXID/question validation
-- **Cold path:** Domain string decoding, 50-entry bounded in-memory circular log buffer, throttled `StateFlow` updates (250 ms)
+  - Uncached allowed queries use 4 pooled protected non-blocking `DatagramChannel`s multiplexed by a single `Selector` thread with `SecureRandom` TXID remapping and strict source IP/port/TXID/question validation. Channels rotate to fresh ephemeral source ports every 128 queries or 5 minutes (only when idle, so no reply is lost)
+  - Upstream failures, timeouts, and a saturated query pool are answered immediately with `SERVFAIL` so apps fail fast instead of waiting out multi-second resolver retries
+  - Inbound TUN checksums are not re-verified (packets come from the local kernel stack); structural validation is unchanged
+- **Cold path:** Domain string decoding, 50-entry bounded in-memory circular log buffer, throttled `StateFlow` updates (250 ms, with a trailing flush) built only while the UI is observing
+- **Battery:** the upstream selector sleeps indefinitely when no query is in flight (no idle polling), and sockets/cache reset only on a real network switch or IPv4 address change
 
 ### Why "Close to 0 ms" Applies Only Locally
-- **Blocked domains:** answered locally in microseconds (~50–200 µs) — no network round-trip.
-- **Repeat allowed queries (cache hit):** answered locally from the bounded 512-entry TTL-aware cache (~50–300 µs).
+- **Blocked domains:** answered locally in microseconds (~50–200 µs) — no network round-trip. Default sinkhole TTL is 300 s so apps cache blocked answers.
+- **Repeat allowed queries (cache hit):** answered locally from the bounded 512-entry TTL-aware cache (record TTL clamped to 10–300 s, ~50–300 µs).
 - **First/expired allowed queries:** physically require a UDP round-trip to `1.1.1.1` / `8.8.8.8` / `9.9.9.9` (~10–60 ms depending on your link).
 
 ## Rule Precedence

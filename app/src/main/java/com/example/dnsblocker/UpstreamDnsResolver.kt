@@ -5,6 +5,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
+import java.nio.channels.ClosedSelectorException
 import java.nio.channels.DatagramChannel
 import java.nio.channels.SelectionKey
 import java.nio.channels.Selector
@@ -31,7 +32,7 @@ interface UpstreamSocketBinder {
  *
  * - Default cap: 512 entries (~128 KB max payload memory)
  * - Caches only NOERROR/NXDOMAIN non-truncated responses <= 1232 bytes
- * - Clamps TTL between 10s and 60s and decrements RR TTLs accurately on cache hit
+ * - Clamps TTL between 10s and 300s and decrements RR TTLs accurately on cache hit
  * - Cleared immediately on resolver switch, rule edit, network change, or VPN stop
  */
 class DnsResponseCache(
@@ -266,6 +267,7 @@ class DnsResponseCache(
  * Security notes:
  *   - Never forwards blocked queries.
  *   - Never silently falls back to system-default or unconfigured resolvers.
+ *   - Pooled channels rotate to fresh ephemeral source ports (see [rotateChannelIfDue]).
  *   - Upstream transport is standard plaintext UDP port 53 (1.1.1.1 / 8.8.8.8 / 9.9.9.9).
  */
 class UpstreamDnsResolver(
@@ -275,6 +277,8 @@ class UpstreamDnsResolver(
     private val channelPoolSize: Int = VpnConfiguration.UPSTREAM_CHANNEL_POOL_SIZE,
     private val timeoutMs: Long = VpnConfiguration.UPSTREAM_TIMEOUT_MS,
     private val maxRetries: Int = VpnConfiguration.UPSTREAM_MAX_RETRIES,
+    private val channelRotateAfterQueries: Int = VpnConfiguration.UPSTREAM_CHANNEL_ROTATE_AFTER_QUERIES,
+    private val channelMaxAgeMs: Long = VpnConfiguration.UPSTREAM_CHANNEL_MAX_AGE_MS,
     private val responseCache: DnsResponseCache = DnsResponseCache(),
     private val onResult: (
         parsed: ParsedDnsPacket,
@@ -313,6 +317,8 @@ class UpstreamDnsResolver(
     private var selector: Selector? = null
     private var workerThread: Thread? = null
     private val channels = arrayOfNulls<DatagramChannel>(channelPoolSize)
+    private val channelSendCounts = IntArray(channelPoolSize)
+    private val channelOpenedAtMs = LongArray(channelPoolSize)
 
     // Reusable preallocated query slots & pending queues (bounded to maxConcurrentQueries)
     private val freeSlots = ConcurrentLinkedQueue<PendingQuery>()
@@ -441,6 +447,7 @@ class UpstreamDnsResolver(
 
     private fun runEventLoop(sel: Selector) {
         var nextChannelIdx = 0
+        var consecutiveErrors = 0
         while (running.get()) {
             try {
                 if (needsChannelReset) {
@@ -458,6 +465,7 @@ class UpstreamDnsResolver(
                     }
                 }
 
+                // 0 = block until a socket is readable or wakeup() is called (no idle polling)
                 val selectWaitMs = computeNextTimeoutMs()
                 sel.select(selectWaitMs)
 
@@ -470,36 +478,51 @@ class UpstreamDnsResolver(
                         if (key.isValid && key.isReadable) {
                             val chIdx = key.attachment() as Int
                             val ch = channels[chIdx] ?: continue
+                            if (ch !== key.channel()) continue
                             drainChannelReads(ch, chIdx)
                         }
                     }
                 }
 
                 // Process retries & expirations
-                val nowMs = monotonicMs()
-                for (i in inFlight.indices) {
-                    val slot = inFlight[i] ?: continue
-                    if (nowMs >= slot.deadlineMs) {
-                        inFlight[i] = null
-                        if (slot.retriesLeft > 0) {
-                            slot.retriesLeft--
-                            val resent = sendSlot(sel, slot, nextChannelIdx)
-                            nextChannelIdx = (nextChannelIdx + 1) % channelPoolSize
-                            if (!resent) {
-                                completeSlot(slot, null, 0, DnsAction.FAILED)
+                if (inFlightCount.get() > 0) {
+                    val nowMs = monotonicMs()
+                    for (i in inFlight.indices) {
+                        val slot = inFlight[i] ?: continue
+                        if (nowMs >= slot.deadlineMs) {
+                            inFlight[i] = null
+                            if (slot.retriesLeft > 0) {
+                                slot.retriesLeft--
+                                val resent = sendSlot(sel, slot, nextChannelIdx)
+                                nextChannelIdx = (nextChannelIdx + 1) % channelPoolSize
+                                if (!resent) {
+                                    completeSlot(slot, null, 0, DnsAction.FAILED)
+                                }
+                            } else {
+                                completeSlot(slot, null, 0, DnsAction.TIMEOUT)
                             }
-                        } else {
-                            completeSlot(slot, null, 0, DnsAction.TIMEOUT)
                         }
                     }
                 }
+                consecutiveErrors = 0
+            } catch (_: ClosedSelectorException) {
+                break
             } catch (_: Exception) {
                 if (!running.get()) break
+                // Back off exponentially (20 ms .. ~1.3 s) so a persistent failure cannot spin a core
+                consecutiveErrors++
+                needsChannelReset = true
+                try {
+                    Thread.sleep(10L shl consecutiveErrors.coerceAtMost(7))
+                } catch (_: InterruptedException) {
+                    break
+                }
             }
         }
     }
 
     private fun sendSlot(sel: Selector, slot: PendingQuery, chIdx: Int): Boolean {
+        rotateChannelIfDue(chIdx)
         val ch = ensureChannel(sel, chIdx) ?: return false
         val target = slot.targetAddress ?: upstreamAddress
         val tableIdx = allocateInFlightSlot(slot)
@@ -520,6 +543,7 @@ class UpstreamDnsResolver(
         return try {
             val written = ch.send(sendBuffer, target)
             if (written > 0) {
+                channelSendCounts[chIdx]++
                 true
             } else {
                 inFlight[tableIdx] = null
@@ -638,6 +662,8 @@ class UpstreamDnsResolver(
                 }
                 ch.register(sel, SelectionKey.OP_READ, idx)
                 channels[idx] = ch
+                channelSendCounts[idx] = 0
+                channelOpenedAtMs[idx] = monotonicMs()
                 ch
             } catch (_: Exception) {
                 try {
@@ -645,6 +671,30 @@ class UpstreamDnsResolver(
                 } catch (_: IOException) {
                 }
                 null
+            }
+        }
+    }
+
+    /**
+     * Reopens channel [idx] on a fresh ephemeral source port once it has served enough queries
+     * or grown old, limiting how long an off-path attacker can target a known port. Only rotates
+     * when no query is in flight on that channel so no pending reply is ever lost.
+     */
+    private fun rotateChannelIfDue(idx: Int) {
+        val ch = channels[idx] ?: return
+        val due = channelSendCounts[idx] >= channelRotateAfterQueries ||
+            monotonicMs() - channelOpenedAtMs[idx] >= channelMaxAgeMs
+        if (!due) return
+        for (s in inFlight) {
+            if (s != null && s.channelIndex == idx) return
+        }
+        synchronized(selectorLock) {
+            if (channels[idx] === ch) {
+                channels[idx] = null
+                try {
+                    ch.close()
+                } catch (_: IOException) {
+                }
             }
         }
     }
@@ -707,8 +757,9 @@ class UpstreamDnsResolver(
     }
 
     private fun computeNextTimeoutMs(): Long {
+        if (inFlightCount.get() == 0) return 0L
         val now = monotonicMs()
-        var minWait = 500L
+        var minWait = Long.MAX_VALUE
         for (s in inFlight) {
             if (s != null) {
                 val rem = s.deadlineMs - now
@@ -716,7 +767,7 @@ class UpstreamDnsResolver(
                 if (rem < minWait) minWait = rem
             }
         }
-        return minWait
+        return if (minWait == Long.MAX_VALUE) 0L else minWait
     }
 
     private fun monotonicMs(): Long = System.nanoTime() / 1_000_000L

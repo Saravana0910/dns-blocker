@@ -1,6 +1,7 @@
 package com.example.dnsblocker
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.DatagramPacket
@@ -8,6 +9,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -196,6 +198,49 @@ class UpstreamDnsResolverTest {
             resolver.stop()
             serverA.close()
             serverB.close()
+        }
+    }
+
+    @Test
+    fun rotatesUpstreamSourcePortAfterConfiguredQueryCount() {
+        val sourcePorts = Collections.synchronizedList(ArrayList<Int>())
+        val (server, _) = startMockDnsServer { sock, pkt ->
+            sourcePorts.add(pkt.port)
+            val r = buildEchoReply(pkt.data, pkt.length, 1)
+            sock.send(DatagramPacket(r, r.size, pkt.address, pkt.port))
+        }
+
+        var latch = CountDownLatch(1)
+        val resolver = UpstreamDnsResolver(
+            socketBinder = noopBinder,
+            initialUpstream = InetSocketAddress("127.0.0.1", server.localPort),
+            channelPoolSize = 1,
+            timeoutMs = 1000L,
+            maxRetries = 0,
+            channelRotateAfterQueries = 2
+        ) { _, _, _, _, _ ->
+            latch.countDown()
+        }
+
+        try {
+            resolver.start()
+            val processor = DnsPacketProcessor()
+            val parsed = ParsedDnsPacket()
+            for (i in 0 until 3) {
+                latch = CountDownLatch(1)
+                val pkt = TestPacketFactory.wrapIpv4Udp(
+                    TestPacketFactory.buildDnsQueryPayload(0x0300 + i, "rotate$i.example.com")
+                )
+                assertEquals(PacketParseResult.DNS_UDP_QUERY, processor.parsePacket(pkt, pkt.limit(), parsed))
+                assertTrue(resolver.submitQuery(pkt, parsed))
+                assertTrue(latch.await(3, TimeUnit.SECONDS))
+            }
+            assertEquals(3, sourcePorts.size)
+            assertEquals(sourcePorts[0], sourcePorts[1])
+            assertNotEquals(sourcePorts[1], sourcePorts[2])
+        } finally {
+            resolver.stop()
+            server.close()
         }
     }
 

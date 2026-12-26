@@ -1,5 +1,10 @@
 package com.example.dnsblocker
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -99,6 +104,7 @@ class BlocklistManagerTest {
     @Test
     fun statisticsRingBufferBoundsToFiftyEntriesAndClears() {
         val stats = DnsStatistics(maxLogEntries = 50, publishIntervalMs = 0L)
+        val collector = observe(stats)
         for (i in 1..75) {
             stats.recordQuery(
                 domain = "host-$i.example",
@@ -116,5 +122,42 @@ class BlocklistManagerTest {
 
         stats.clearLogs()
         assertEquals(0, stats.state.value.recentEntries.size)
+        collector.cancel()
+    }
+
+    @Test
+    fun statisticsSkipSnapshotsWhileUnobservedAndFlushTrailingUpdates() {
+        val stats = DnsStatistics(maxLogEntries = 50, publishIntervalMs = 100L)
+        stats.recordQuery("early.example", 1, DnsAction.BLOCKED)
+        // No collector: counters advance but no snapshot is built
+        assertEquals(0L, stats.state.value.totalQueries)
+
+        val collector = observe(stats)
+        try {
+            // Subscribing publishes the pending update
+            assertTrue(waitUntil { stats.state.value.totalQueries == 1L })
+
+            stats.recordQuery("a.example", 1, DnsAction.ALLOWED)
+            stats.recordQuery("b.example", 1, DnsAction.ALLOWED)
+            // The throttled tail of a burst must still reach the UI without further queries
+            assertTrue(waitUntil { stats.state.value.totalQueries == 3L })
+            assertEquals("b.example", stats.state.value.recentEntries[0].domain)
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    private fun observe(stats: DnsStatistics): Job =
+        CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            stats.state.collect { }
+        }
+
+    private fun waitUntil(timeoutMs: Long = 3_000L, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(5L)
+        }
+        return condition()
     }
 }

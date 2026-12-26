@@ -90,6 +90,49 @@ class DnsResponseTest {
     }
 
     @Test
+    fun buildsServfailFromRoutingCopyWithOriginalQuestionAndEdns() {
+        val dns = TestPacketFactory.buildDnsQueryPayload(
+            txId = 0x2468,
+            domain = "slow.example.com",
+            qType = 28,
+            ednsUdpSize = 1232
+        )
+        val pkt = TestPacketFactory.wrapIpv4Udp(dns)
+        assertEquals(PacketParseResult.DNS_UDP_QUERY, processor.parsePacket(pkt, pkt.limit(), parsed))
+        // The async upstream-failure path only has the routing copy, not the original packet
+        val routed = ParsedDnsPacket()
+        parsed.copyRoutingTo(routed)
+
+        val out = ByteBuffer.allocate(2048)
+        val len = processor.buildServfailResponse(routed, 1500, out)
+        assertTrue(len > 0)
+        val udpLen = DnsPacketProcessor.u16(out, 24)
+        assertEquals(
+            0,
+            DnsPacketProcessor.computeTransportChecksum(
+                out, 4,
+                TestPacketFactory.DNS_V4, TestPacketFactory.CLIENT_V4,
+                DnsPacketProcessor.PROTO_UDP, 20, udpLen, -1
+            )
+        )
+        assertEquals(54321, DnsPacketProcessor.u16(out, 22))
+
+        val dnsOff = 28
+        assertEquals(0x2468, DnsPacketProcessor.u16(out, dnsOff))
+        assertEquals(0x8182, DnsPacketProcessor.u16(out, dnsOff + 2)) // QR, RD, RA, SERVFAIL
+        assertEquals(1, DnsPacketProcessor.u16(out, dnsOff + 4))
+        assertEquals(0, DnsPacketProcessor.u16(out, dnsOff + 6))
+        assertEquals(0, DnsPacketProcessor.u16(out, dnsOff + 8))
+        assertEquals(1, DnsPacketProcessor.u16(out, dnsOff + 10)) // mirrored OPT
+
+        val questionLen = TestPacketFactory.encodeName("slow.example.com").size + 4
+        for (i in 0 until questionLen) {
+            assertEquals(dns[12 + i], out.get(dnsOff + 12 + i))
+        }
+        assertEquals(dnsOff + 12 + questionLen + 11, len)
+    }
+
+    @Test
     fun setsTcBitWhenUpstreamReplyExceedsNonEdnsOrMtuLimit() {
         val nonEdnsQuery = TestPacketFactory.wrapIpv4Udp(
             TestPacketFactory.buildDnsQueryPayload(txId = 0x4321, domain = "large.example.com", qType = 16)

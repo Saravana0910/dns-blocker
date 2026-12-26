@@ -1,8 +1,14 @@
 package com.example.dnsblocker
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 data class BlocklistStats(
@@ -35,10 +41,15 @@ data class DnsStatsSnapshot(
 /**
  * Lightweight statistics holder separating lock-free hot-path AtomicLong counters
  * from cold-path ring-buffer log creation and throttled StateFlow UI updates.
+ *
+ * Snapshots (which copy the log ring) are only built while someone collects [state]; when the
+ * UI is closed or backgrounded, queries only bump counters and the ring buffer, and the latest
+ * snapshot is published as soon as a collector subscribes again.
  */
 class DnsStatistics(
     private val maxLogEntries: Int = VpnConfiguration.MAX_LOG_ENTRIES,
-    private val publishIntervalMs: Long = 250L
+    private val publishIntervalMs: Long = 250L,
+    private val publisherScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 ) {
     private val totalQueries = AtomicLong(0L)
     private val allowedQueries = AtomicLong(0L)
@@ -72,6 +83,17 @@ class DnsStatistics(
 
     private val _state = MutableStateFlow(DnsStatsSnapshot())
     val state: StateFlow<DnsStatsSnapshot> = _state.asStateFlow()
+
+    private val dirty = AtomicBoolean(false)
+    private val trailingPublishScheduled = AtomicBoolean(false)
+
+    init {
+        publisherScope.launch {
+            _state.subscriptionCount.collect { count ->
+                if (count > 0 && dirty.get()) publishNow()
+            }
+        }
+    }
 
     fun setStatus(
         newStatus: VpnStatus,
@@ -188,14 +210,28 @@ class DnsStatistics(
     }
 
     private fun publishThrottled(nowMs: Long) {
+        dirty.set(true)
+        if (_state.subscriptionCount.value == 0) return
         val prev = lastPublishMs.get()
-        if (nowMs - prev < publishIntervalMs) return
-        if (lastPublishMs.compareAndSet(prev, nowMs)) {
+        if (nowMs - prev >= publishIntervalMs && lastPublishMs.compareAndSet(prev, nowMs)) {
             publishNow()
+        } else {
+            scheduleTrailingPublish()
+        }
+    }
+
+    // Guarantees the final updates of a burst reach the UI even if no further queries arrive.
+    private fun scheduleTrailingPublish() {
+        if (!trailingPublishScheduled.compareAndSet(false, true)) return
+        publisherScope.launch {
+            delay(publishIntervalMs)
+            trailingPublishScheduled.set(false)
+            if (dirty.get()) publishNow()
         }
     }
 
     fun publishNow() {
+        dirty.set(false)
         _state.value = DnsStatsSnapshot(
             status = status,
             upstreamServer = upstreamServer,

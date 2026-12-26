@@ -229,7 +229,10 @@ class BlocklistSnapshot(
     val userBlocklist: ReversedDomainSet,
     val bundledAllowlist: ReversedDomainSet,
     val bundledBlocklist: ReversedDomainSet,
-    val loadTimeMs: Long
+    val loadTimeMs: Long,
+    // Raw user rule sets the user tables were built from, used to skip redundant rebuilds
+    val userAllowSource: Set<String> = emptySet(),
+    val userBlockSource: Set<String> = emptySet()
 ) {
     val stats: BlocklistStats
         get() = BlocklistStats(
@@ -291,7 +294,9 @@ class BlocklistManager {
             userBlocklist = userBlock,
             bundledAllowlist = bundledAllow,
             bundledBlocklist = bundledBlock,
-            loadTimeMs = elapsedMs
+            loadTimeMs = elapsedMs,
+            userAllowSource = userAllowlist.toSet(),
+            userBlockSource = userBlocklist.toSet()
         )
         snapshot = next
         return next.stats
@@ -302,13 +307,20 @@ class BlocklistManager {
         userBlocklist: Collection<String>
     ): BlocklistStats {
         val cur = snapshot
+        val allowSet = userAllowlist.toSet()
+        val blockSet = userBlocklist.toSet()
+        if (allowSet == cur.userAllowSource && blockSet == cur.userBlockSource) {
+            return cur.stats
+        }
         val startNanos = System.nanoTime()
         val next = BlocklistSnapshot(
-            userAllowlist = ReversedDomainSet.build(userAllowlist),
-            userBlocklist = ReversedDomainSet.build(userBlocklist),
+            userAllowlist = ReversedDomainSet.build(allowSet),
+            userBlocklist = ReversedDomainSet.build(blockSet),
             bundledAllowlist = cur.bundledAllowlist,
             bundledBlocklist = cur.bundledBlocklist,
-            loadTimeMs = cur.loadTimeMs + (System.nanoTime() - startNanos) / 1_000_000L
+            loadTimeMs = cur.loadTimeMs + (System.nanoTime() - startNanos) / 1_000_000L,
+            userAllowSource = allowSet,
+            userBlockSource = blockSet
         )
         snapshot = next
         return next.stats

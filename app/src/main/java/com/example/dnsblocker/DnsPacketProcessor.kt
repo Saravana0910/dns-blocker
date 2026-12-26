@@ -887,6 +887,71 @@ class DnsPacketProcessor(
     }
 
     /**
+     * Builds an immediate SERVFAIL reply so clients fail fast instead of waiting out their own
+     * multi-second retry timers when upstream resolution fails or the query pool is saturated.
+     * Needs only routing metadata, so it also works on [ParsedDnsPacket.copyRoutingTo] copies.
+     */
+    fun buildServfailResponse(
+        parsed: ParsedDnsPacket,
+        mtu: Int,
+        output: ByteBuffer
+    ): Int {
+        val ipHdrLen = if (parsed.ipVersion == 6) 40 else 20
+        val dnsOffset = ipHdrLen + 8
+        val nameLen = parsed.forwardDomainLength
+        // Header + encoded QNAME (at most nameLen + 2) + QTYPE/QCLASS + optional OPT RR
+        if (dnsOffset + 12 + nameLen + 2 + 4 + 11 > output.capacity()) return -1
+
+        output.clear()
+        val rdFlag = if (parsed.rdBit) DNS_FLAG_RD else 0
+        putU16(output, dnsOffset, parsed.txId)
+        putU16(output, dnsOffset + 2, DNS_FLAG_QR or DNS_FLAG_RA or rdFlag or DNS_RCODE_SERVFAIL)
+        putU16(output, dnsOffset + 4, 1)
+        putU16(output, dnsOffset + 6, 0)
+        putU16(output, dnsOffset + 8, 0)
+
+        // Re-encode QNAME from the validated dotted form ('.' can never occur inside a label)
+        var cursor = dnsOffset + 12
+        var labelStart = 0
+        for (i in 0..nameLen) {
+            if (i == nameLen || parsed.forwardDomainBytes[i] == DOT_BYTE) {
+                val labelLen = i - labelStart
+                if (labelLen > 0) {
+                    output.put(cursor++, labelLen.toByte())
+                    for (j in labelStart until i) {
+                        output.put(cursor++, parsed.forwardDomainBytes[j])
+                    }
+                }
+                labelStart = i + 1
+            }
+        }
+        output.put(cursor++, 0)
+        putU16(output, cursor, parsed.qType); cursor += 2
+        putU16(output, cursor, parsed.qClass); cursor += 2
+
+        var arCount = 0
+        if (parsed.hasEdns) {
+            output.put(cursor++, 0)
+            putU16(output, cursor, RR_TYPE_OPT); cursor += 2
+            putU16(output, cursor, parsed.maxAllowedDnsResponsePayload(mtu)); cursor += 2
+            putU32(output, cursor, 0L); cursor += 4
+            putU16(output, cursor, 0); cursor += 2
+            arCount = 1
+        }
+        putU16(output, dnsOffset + 10, arCount)
+
+        return wrapDnsPayloadInIpUdp(
+            output = output,
+            ipVersion = parsed.ipVersion,
+            replySrcIp = parsed.dstIp,
+            replyDstIp = parsed.srcIp,
+            replySrcPort = parsed.dstPort,
+            replyDstPort = parsed.srcPort,
+            dnsPayloadLen = cursor - dnsOffset
+        )
+    }
+
+    /**
      * Validates that an upstream DNS response matches the original request's
      * transaction ID, QR=1 flag, QDCOUNT=1, QNAME (case-insensitive), QTYPE, and QCLASS.
      */
@@ -1105,6 +1170,7 @@ class DnsPacketProcessor(
         const val DNS_FLAG_RA = 0x0080
 
         const val DNS_RCODE_NOERROR = 0
+        const val DNS_RCODE_SERVFAIL = 2
         const val DNS_RCODE_NXDOMAIN = 3
 
         const val RR_TYPE_A = 1

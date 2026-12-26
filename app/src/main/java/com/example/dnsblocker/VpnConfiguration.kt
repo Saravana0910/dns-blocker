@@ -88,7 +88,8 @@ object VpnConfiguration {
     const val MAX_EDNS_UDP_PAYLOAD = 1232
     const val NON_EDNS_UDP_PAYLOAD = 512
 
-    const val DEFAULT_SINKHOLE_TTL_SECONDS = 60
+    // Longer sinkhole TTL lets apps cache blocked answers instead of re-querying trackers every minute.
+    const val DEFAULT_SINKHOLE_TTL_SECONDS = 300
     const val MIN_SINKHOLE_TTL_SECONDS = 30
     const val MAX_SINKHOLE_TTL_SECONDS = 3600
 
@@ -97,10 +98,16 @@ object VpnConfiguration {
     const val UPSTREAM_TIMEOUT_MS = 1800L
     const val UPSTREAM_MAX_RETRIES = 1
 
+    // Source-port rotation: a pooled upstream channel is reopened on a fresh ephemeral port once it
+    // has sent this many queries or reached this age (checked lazily at send time, no timers).
+    const val UPSTREAM_CHANNEL_ROTATE_AFTER_QUERIES = 128
+    const val UPSTREAM_CHANNEL_MAX_AGE_MS = 5 * 60 * 1000L
+
     const val MAX_LOG_ENTRIES = 50
     const val DEFAULT_CACHE_MAX_ENTRIES = 512
     const val CACHE_MIN_TTL_SECONDS = 10
-    const val CACHE_MAX_TTL_SECONDS = 60
+    // Honors record TTLs up to 5 minutes so repeat lookups avoid waking the cellular radio.
+    const val CACHE_MAX_TTL_SECONDS = 300
 
     val DNS_SERVER_V4_BYTES: ByteArray = byteArrayOf(10, 111, 222.toByte(), 2)
     val TUN_ADDRESS_V4_BYTES: ByteArray = byteArrayOf(10, 111, 222.toByte(), 1)
